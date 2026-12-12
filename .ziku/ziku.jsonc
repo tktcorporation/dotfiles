@@ -18,6 +18,7 @@
     ".claude/skills/ui-craft",
     ".claude/skills/ui-design-research",
     ".claude/skills/faithful-doc-writing",
+    ".claude/skills/rethink-before-asking",
     ".claude/skills/autonomous-dev/SKILL.md",
     ".claude/hookify.block-blind-kill.local.md",
     ".claude/hookify.block-revert-others.local.md"
