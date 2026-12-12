@@ -30,7 +30,7 @@ WANTED="$(sed -nE 's/^[[:space:]]*mas[[:space:]]+"([^"]+)",[[:space:]]*id:[[:spa
 INSTALLED_IDS="$(mas list 2>/dev/null | awk '{print $1}')"
 
 while read -r id name; do
-    if printf '%s\n' "$INSTALLED_IDS" | grep -qx "$id"; then
+    if grep -qx "$id" <<<"$INSTALLED_IDS"; then
         continue
     fi
     echo "==> Installing $name from Mac App Store (id: $id)..."

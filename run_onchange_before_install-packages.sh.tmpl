@@ -87,11 +87,11 @@ CLEANUP_BREWFILE="$TMPBREWFILE"
 # shellcheck disable=SC2086 # CLEANUP_NO_MAS は "--no-mas" か空文字のみを保持する制御値
 CLEANUP_NO_MAS="--no-mas"
 CLEANUP_PREVIEW="$(brew bundle cleanup $CLEANUP_NO_MAS --file="$CLEANUP_BREWFILE" 2>&1)" && CLEANUP_STATUS=0 || CLEANUP_STATUS=$?
-if [ "$CLEANUP_STATUS" -ne 0 ] && printf '%s\n' "$CLEANUP_PREVIEW" | grep -qi 'invalid option'; then
+if [ "$CLEANUP_STATUS" -ne 0 ] && grep -qi 'invalid option' <<<"$CLEANUP_PREVIEW"; then
     CLEANUP_NO_MAS=""
     CLEANUP_PREVIEW="$(brew bundle cleanup --file="$CLEANUP_BREWFILE" 2>&1 || true)"
 fi
-if printf '%s\n' "$CLEANUP_PREVIEW" | grep -q '^Would '; then
+if grep -q '^Would ' <<<"$CLEANUP_PREVIEW"; then
     cat <<EOF
 
 ==> [WARN] Brewfile に無い Homebrew パッケージが見つかりました:
