@@ -38,7 +38,7 @@
       ".github/labeler.yml": "dcbfee7a741ed5412190665122925c552922bbbbcd8fe6e19ede4a42067b5360",
       ".github/workflows/issue-link.yml": "84c9dbae60c3d93f8e5598d5b2ee92f213677e633bbcf67132ab6b3edef41cfe",
       ".github/workflows/label.yml": "cbe93885e3fcba84cff42e6607cf26727037ed2820c4f07a590ef3ccee68e694",
-      ".ziku/ziku.jsonc": "0fa009c1492ca825fd1ce539c48f424fde8c98b2e8cd3b9e19fe76946d558f4c",
+      ".ziku/ziku.jsonc": "7e71bd501214cb1285d5d11d2a460f0c0d8c18998c7b4a4e8a27e27abaff6c82",
       ".claude/skills/rethink-before-asking/SKILL.md": "f3552c6afa7c04a507a43395b836ea96d0214f1a18e72a28dca7cf79f641f93f",
       ".claude/skills/rethink-before-asking/example.json": "b4227e7b1e8835ae91040999933a7da6d779b807e92ff563a3e60a2a1250c87d"
     },
