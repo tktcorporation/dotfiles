@@ -9,8 +9,9 @@
 #   2. 展開後のシェルスクリプト (*.sh.tmpl) に bash -n と shellcheck をかける
 #   3. .chezmoi.yaml.tmpl は 1Password CLI (op) に依存するため、偽の op を PATH 先頭に置いて
 #      chezmoi init を模擬し、生成された設定が YAML として読めることを確認する
+#   4. run_after_ensure-signing-key を偽の op / ssh-add で動かし、agent.toml への追記を確認する
 #
-# macOS 専用のスクリプトは `{{ if eq .chezmoi.os "darwin" }}` で囲っているので、
+# 4 以外では、macOS 専用のスクリプトは `{{ if eq .chezmoi.os "darwin" }}` で囲っているので、
 # 中身まで検証するには macOS で実行する必要がある (Linux だと空に展開されて素通りする)。
 set -euo pipefail
 
@@ -79,6 +80,40 @@ else
     fail ".chezmoi.yaml.tmpl: chezmoi init の模擬に失敗しました"
     sed 's/^/    /' "$WORK/err"
 fi
+
+# ── 4. run_after_ensure-signing-key の動作 ─────────────────────────
+# 利用者の agent.toml に書き足すスクリプトなので、構文だけでなく結果も確かめる。
+# 偽の ssh-add は、agent.toml に鍵の ID があるときだけ鍵を返す (1Password の動きの代わり)。
+# os を darwin に固定して展開するので、macOS 以外でも中身を検証できる。
+SIGN="$WORK/sign"
+mkdir -p "$SIGN/bin"
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$SIGN/key"
+SIGN_FP="$(ssh-keygen -lf "$SIGN/key.pub" | awk '{print $2}')"
+cat > "$SIGN/bin/ssh-add" <<EOF
+#!/bin/sh
+grep -qs test-item-id "\$HOME/.config/1Password/ssh/agent.toml" && echo "256 $SIGN_FP test (ED25519)" && exit 0
+exit 1
+EOF
+cat > "$SIGN/bin/op" <<EOF
+#!/bin/sh
+echo '[{"id":"other-id","vault":{"id":"other-vault"},"additional_information":"SHA256:other"},
+       {"id":"test-item-id","vault":{"id":"test-vault-id"},"additional_information":"$SIGN_FP"}]'
+EOF
+chmod +x "$SIGN/bin/ssh-add" "$SIGN/bin/op"
+"${CHEZMOI[@]}" execute-template --override-data "{\"chezmoi\":{\"os\":\"darwin\"},\"signingkey\":\"$(cat "$SIGN/key.pub")\"}" \
+    < "$ROOT/run_after_ensure-signing-key.sh.tmpl" > "$SIGN/script.sh"
+run_sign() { HOME="$SIGN/home" PATH="$SIGN/bin:$PATH" /bin/bash "$SIGN/script.sh"; }
+
+grep -q WARN <<<"$(run_sign)" || fail "ensure-signing-key: 鍵が見えないのに警告が出ません"
+[ ! -e "$SIGN/home/.config" ] || fail "ensure-signing-key: agent.toml が無いのに作成しました"
+
+mkdir -p "$SIGN/home/.config/1Password/ssh"
+AGENT_TOML="$SIGN/home/.config/1Password/ssh/agent.toml"
+printf '[[ssh-keys]]\nvault = "Example"\n' | tee "$SIGN/before.toml" > "$AGENT_TOML"
+run_sign && run_sign
+[ "$(head -n 2 "$AGENT_TOML")" = "$(cat "$SIGN/before.toml")" ] || fail "ensure-signing-key: 既存の設定が変わりました"
+[ "$(grep -c '^item = "test-item-id"$' "$AGENT_TOML")" -eq 1 ] || fail "ensure-signing-key: 署名の鍵の設定が 1 件になりません"
+grep -qx 'vault = "test-vault-id"' "$AGENT_TOML" || fail "ensure-signing-key: 保管庫の ID が書かれていません"
 
 if [ "$errors" -gt 0 ]; then
     echo "::error::$errors 件の問題が見つかりました"
