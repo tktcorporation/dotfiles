@@ -1,0 +1,80 @@
+#!/bin/bash
+{{ if eq .chezmoi.os "darwin" -}}
+# コミット署名の鍵が 1Password の SSH エージェントから見えるかを apply のたびに確かめ、
+# 見えなければ agent.toml にその鍵 1 件分の設定を足す。それでも見えなければ警告する。
+#
+# なぜ必要か: agent.toml がある Mac では、そこに書いた鍵だけがエージェントに載る。
+# 別の保管庫の鍵を使うために agent.toml を作ると署名の鍵が外れ、git commit が
+# "No SSH private key found" で止まる。
+#
+# なぜ ID で書くか: 最初からある保管庫の名前はアプリの表示言語で変わり、op が返す名前とも食い違うことがある。
+# 名前が一致しない設定はエラーにならず無視されるため、原因に気付きにくい。
+# ID は公開リポジトリに書かず、手元の op から読む。
+#
+# なぜ agent.toml を chezmoi の管理対象 (modify_) にしないか: chezmoi diff や status でも評価され、
+# そのたびに op が 1Password の許可を求めるため。ここでは鍵が見えないときだけ op を呼ぶ。
+#
+# agent.toml が無ければ作らない。無い間は個人の保管庫の鍵がすべて載り、作るとそれが止まる。
+# 仕様: https://www.1password.dev/ssh/agent/config/
+set -uo pipefail
+
+# shellcheck source=scripts/bootstrap-lib.sh
+source "{{ joinPath .chezmoi.sourceDir "scripts" "bootstrap-lib.sh" }}"
+load_brew_shellenv
+
+SIGNING_KEY={{ .signingkey | quote }}
+AGENT_TOML="$HOME/.config/1Password/ssh/agent.toml"
+# ~/.ssh/config の IdentityAgent と同じソケット。ssh-add は ~/.ssh/config を読まないため環境変数で渡す。
+export SSH_AUTH_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+
+if [ -z "$SIGNING_KEY" ]; then
+    echo "==> [SKIP] コミット署名の鍵が未設定のため、SSH エージェントの確認をスキップします"
+    exit 0
+fi
+
+# 警告に留めて apply は止めない (次の apply でまた確かめる)。
+warn_and_exit() {
+    echo "==> [WARN] コミット署名の鍵が 1Password の SSH エージェントから見えません。署名付きの git commit は失敗します。"
+    echo "    $1"
+    exit 0
+}
+
+FINGERPRINT="$(ssh-keygen -lf - <<<"$SIGNING_KEY" 2>/dev/null | awk '{print $2}')"
+[ -n "$FINGERPRINT" ] || warn_and_exit "git の signingkey が SSH 公開鍵として読めません。chezmoi init で設定し直してください。"
+
+key_visible() {
+    grep -qF -- "$FINGERPRINT" <<<"$(ssh-add -l 2>/dev/null)"
+}
+
+key_visible && exit 0
+
+# ssh-add の終了コード 2 は、エージェントに接続できないことを表す (man ssh-add)。
+ssh-add -l >/dev/null 2>&1
+[ $? -ne 2 ] || warn_and_exit "エージェントに接続できません。1Password を起動し、Settings → Developer で SSH エージェントを ON にしてください。"
+
+[ -f "$AGENT_TOML" ] || warn_and_exit "1Password のロックを解除し、鍵が個人の保管庫にあることを確認してください。"
+
+# アカウントの指定は .chezmoi.yaml.tmpl で公開鍵を取るときと同じ。
+read -r ITEM_ID VAULT_ID <<<"$(op item list --account my.1password.com --categories "SSH Key" --format json </dev/null 2>/dev/null \
+    | jq -r --arg fp "$FINGERPRINT" '.[] | select(.additional_information == $fp) | "\(.id) \(.vault.id)"')"
+[ -n "$ITEM_ID" ] || warn_and_exit "op で鍵を見つけられませんでした。op whoami でサインインを確かめ、もう一度 chezmoi apply してください。"
+
+if ! grep -qF -- "$ITEM_ID" "$AGENT_TOML"; then
+    echo "==> Adding the commit signing key to $AGENT_TOML..."
+    # 末尾に足すので、既存の設定も、サーバーへ鍵を出す順番も変わらない。
+    cat >> "$AGENT_TOML" <<EOF
+
+# コミット署名の鍵 (tktcorporation/dotfiles の chezmoi apply が追加)
+[[ssh-keys]]
+item = "$ITEM_ID"
+vault = "$VAULT_ID"
+EOF
+fi
+
+# agent.toml の変更はエージェントの再起動なしで読み込まれるが、反映まで少し待つ。
+for _ in 1 2 3 4 5; do
+    key_visible && exit 0
+    sleep 1
+done
+warn_and_exit "agent.toml に設定はあります。1Password のロックを解除し、Settings → Developer にエラーが出ていないか確認してください。"
+{{ end -}}
