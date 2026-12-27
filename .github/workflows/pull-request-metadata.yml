@@ -22,12 +22,12 @@ jobs:
 
     steps:
       - name: Apply labels
-        uses: actions/labeler@v7
+        uses: actions/labeler@b8dd2d9be0f68b860e7dae5dae7d772984eacd6d # v6.2.0
 
       - name: Add issue links
         # ラベル付けが失敗しても、課題へのリンクは付ける。
         if: ${{ !cancelled() && github.event.action == 'opened' }}
-        uses: tkt-actions/add-issue-links@v1.9.2
+        uses: tkt-actions/add-issue-links@dd9bcaff4803a678e5fbe0928adf1ea036cd3b16 # v1.9.2
         with:
           repo-token: '${{ secrets.GITHUB_TOKEN }}'
           branch-prefix: '/'
