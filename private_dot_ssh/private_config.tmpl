@@ -1,11 +1,26 @@
+{{- define "github-hosts" }}
+{{- range $i, $a := (get . "gitAccounts" | default list) }}
+{{-   if $a.signingkey }}
+Host {{ ternary "github.com" (printf "github-%s" $a.id) (eq $i 0) }}
+    HostName github.com
+    HostKeyAlias github.com
+    User git
+    IdentityFile ~/.ssh/github-{{ $a.id }}.pub
+    IdentitiesOnly yes
+
+{{   end }}
+{{- end }}
+{{- end -}}
 {{- if eq .chezmoi.os "darwin" }}
 {{ if stat (joinPath .chezmoi.homeDir ".orbstack/ssh/config") -}}
 Include ~/.orbstack/ssh/config
 
 {{ end -}}
+{{ template "github-hosts" . -}}
 Host *
     IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 {{- else }}
+{{ template "github-hosts" . -}}
 Host *
     IdentityAgent ~/.1password/agent.sock
 {{- end }}

@@ -1,0 +1,9 @@
+{{- /* 2 つ目のアカウントを選んだときだけ、~/.gitconfig から includeIf で読む。それ以外は空になり、ファイルは作られない。 */ -}}
+{{- range $a := (get . "gitAccounts" | default list) -}}
+{{-   if eq $a.id "secondary" -}}
+[user]
+    name = {{ $a.name | quote }}
+    email = {{ $a.email | quote }}
+    signingkey = {{ $a.signingkey | quote }}
+{{   end -}}
+{{- end -}}

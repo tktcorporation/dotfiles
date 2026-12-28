@@ -21,6 +21,8 @@ bun = "1"
 pnpm = "12"
 python = "3.15"
 uv = "latest"
+# .chezmoi.yaml.tmpl が .secrets.sops.yaml の復号に使う。
+sops = "latest"
 
 [settings]
 # サプライチェーン攻撃対策のクールダウン: 公開から 12 時間未満のバージョンは install/upgrade しない。
