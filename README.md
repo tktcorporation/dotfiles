@@ -114,7 +114,7 @@ AI エージェントに作業させる場合も同じ手順で調べさせ, 根
 ## 1Password 連携
 
 - **SSH agent**: `~/.ssh/config` に OS に応じた `IdentityAgent` を自動設定
-- **commit signing**: `chezmoi init` のときに 1Password の `Github SSHキー` から公開鍵を読み, 使うと答えると `op-ssh-sign` 経由の署名を自動設定
+- **commit signing**: `chezmoi init` のときに 1Password の `Github SSHキー` (ID で指定) から公開鍵を読み, 使うと答えると `op-ssh-sign` 経由の署名を自動設定
 - **署名の鍵の確認**: apply のたびに鍵が SSH agent から見えるか確かめ, 見えなければ `~/.config/1Password/ssh/agent.toml` に署名の鍵だけを ID で追加 (既存の設定は変更しない). それでも見えなければ警告を表示
 
 ## Karabiner-Elements (キーマッピング)

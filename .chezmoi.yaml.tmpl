@@ -37,8 +37,9 @@
 {{- /* ここに到達した時点で op はサインイン済みが保証されている。
        それでもアイテムが見つからない可能性はあるので || true は残す。
        stdin /dev/null は op の対話プロンプト防止（保険）。 */ -}}
+{{- /* アイテム「Github SSHキー」を、改名しても見つかるよう ID で指定する。鍵を作り直したら ID も更新する。 */ -}}
 {{- $signingkey := "" -}}
-{{- $detectedKey := output "sh" "-c" "op item get 'Github SSHキー' --account my.1password.com --fields public_key </dev/null 2>/dev/null || true" | trim -}}
+{{- $detectedKey := output "sh" "-c" "op item get ieis572oupvly62n3c2nsc3hk4 --account my.1password.com --fields public_key </dev/null 2>/dev/null || true" | trim -}}
 {{- if $detectedKey -}}
 {{-   $useKey := promptBoolOnce . "useDetectedKey" (printf "Use this SSH key for commit signing?\n  %s" $detectedKey) -}}
 {{-   if $useKey -}}
