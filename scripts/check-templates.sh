@@ -7,8 +7,8 @@
 #   1. 全 .tmpl をテスト用データで展開する。エラーは握りつぶさず失敗扱い
 #      (以前の CI は「未定義関数」だけを拾い、構文エラーやデータ欠落は素通りしていた)
 #   2. 展開後のシェルスクリプト (*.sh.tmpl) に bash -n と shellcheck をかける
-#   3. .chezmoi.yaml.tmpl は 1Password CLI (op) に依存するため、偽の op を PATH 先頭に置いて
-#      chezmoi init を模擬し、生成された設定が YAML として読めることを確認する
+#   3. .chezmoi.yaml.tmpl は op と mise (sops) に依存するため、偽物を PATH 先頭に置いて chezmoi init を模擬し、
+#      アカウントの選択ごとに git と ssh の切り替え結果を確認する
 #   4. run_after_ensure-signing-key を偽の op / ssh-add で動かし、agent.toml への追記を確認する
 #
 # 4 以外では、macOS 専用のスクリプトは `{{ if eq .chezmoi.os "darwin" }}` で囲っているので、
@@ -22,7 +22,9 @@ trap 'rm -rf "$WORK"' EXIT
 # 利用者の ~/.config/chezmoi や実行中の chezmoi (state のロック) に影響されないよう隔離する。
 : > "$WORK/chezmoi.yaml"
 CHEZMOI=(chezmoi --source "$ROOT" --config "$WORK/chezmoi.yaml" --persistent-state "$WORK/state.boltdb")
-TEST_DATA='{"name":"CI User","email":"ci@example.com","signingkey":"ssh-ed25519 AAAATEST ci"}'
+TEST_DATA='{"name":"CI User","email":"ci@example.com","signingkey":"ssh-ed25519 AAAATEST ci","gitAccounts":[
+  {"id":"primary","name":"account-a","email":"ci@example.com","signingkey":"ssh-ed25519 AAAATEST ci","opAccount":"example.1password.com","owners":["org-a"]},
+  {"id":"secondary","name":"account-b","email":"ci2@example.com","signingkey":"ssh-ed25519 AAAATEST2 ci","opAccount":"my.1password.com","owners":["org-b"]}]}'
 
 errors=0
 fail() {
@@ -65,21 +67,76 @@ for f in "$ROOT/setup.sh" "$ROOT/scripts/bootstrap-lib.sh" "$ROOT/scripts/check-
 done
 
 # ── 3. .chezmoi.yaml.tmpl (chezmoi init) の模擬 ────────────────────
-# op whoami は成功、op item get は鍵なし (空出力) として振る舞う偽 op。
+# 復号鍵が無い CI でも動くよう、偽の mise (sops) がテスト用のアカウントを返し、偽の op がアイテム ID を埋めた鍵を返す。
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/op" <<'EOF'
 #!/bin/sh
-exit 0
+echo "ssh-ed25519 KEY-$3"
 EOF
-chmod +x "$WORK/bin/op"
-if PATH="$WORK/bin:$PATH" "${CHEZMOI[@]}" execute-template --init --promptString profile= \
-        < "$ROOT/.chezmoi.yaml.tmpl" > "$WORK/init.yaml" 2> "$WORK/err"; then
-    ruby -ryaml -e 'd = YAML.safe_load(File.read(ARGV[0])); abort("data.name が空です") if d.dig("data", "name").to_s.empty?' "$WORK/init.yaml" \
-        || fail ".chezmoi.yaml.tmpl: 生成された設定が不正です"
-else
-    fail ".chezmoi.yaml.tmpl: chezmoi init の模擬に失敗しました"
-    sed 's/^/    /' "$WORK/err"
+cat > "$WORK/bin/mise" <<'EOF'
+#!/bin/sh
+cat <<'YAML'
+gitAccounts:
+  - {name: account-a, email: a@example.com, owners: org-a, opAccount: a.1password.com, opItem: item-a}
+  - {name: account-b, email: b@example.com, owners: org-b org-b2, opAccount: b.1password.com, opItem: item-b}
+YAML
+EOF
+chmod +x "$WORK/bin/op" "$WORK/bin/mise"
+
+# 選んだアカウントごとに init し、できた設定で git と ssh の切り替え結果を確かめる。
+# $1: 選択 (/ 区切り)  $2: org-a での名前  $3: org-b と org-b2 での名前
+check_accounts() {
+    local label="accounts=$1" dir="$WORK/accounts/${1//\//+}" repo url owner expected name host key src
+    mkdir -p "$dir/.ssh"
+    if ! PATH="$WORK/bin:$PATH" "${CHEZMOI[@]}" execute-template --init --promptMultichoice "Git accounts=$1" \
+            < "$ROOT/.chezmoi.yaml.tmpl" > "$dir/chezmoi.yaml" 2> "$WORK/err"; then
+        fail "$label: chezmoi init の模擬に失敗しました"
+        sed 's/^/    /' "$WORK/err"
+        return
+    fi
+    for src in dot_gitconfig:.gitconfig dot_gitconfig.secondary:.gitconfig.secondary private_dot_ssh/private_config:config \
+            private_dot_ssh/github-primary.pub:.ssh/github-primary.pub private_dot_ssh/github-secondary.pub:.ssh/github-secondary.pub; do
+        chezmoi --source "$ROOT" --config "$dir/chezmoi.yaml" --persistent-state "$WORK/state.boltdb" \
+            execute-template < "$ROOT/${src%%:*}.tmpl" > "$dir/${src#*:}" || fail "$label: ${src%%:*} の展開に失敗しました"
+    done
+    for url in {https://github.com/,git@github.com:,ssh://git@github.com/}{org-a,org-b,org-b2}/x.git; do
+        owner="$(basename "${url%/x.git}")"
+        owner="${owner##*:}"
+        expected="$3"
+        [ "$owner" = org-a ] && expected="$2"
+        repo="$dir/repo"
+        rm -rf "$repo"
+        git init -q "$repo"
+        git -C "$repo" remote add origin "$url"
+        name="$(HOME="$dir" GIT_CONFIG_NOSYSTEM=1 git -C "$repo" config user.name)"
+        [ "$name" = "$expected" ] || fail "$label: $url の名前が $name です (期待: $expected)"
+        # 選んだアカウントの owner は SSH に書き換わり、その接続先に同じアカウントの鍵が割り当たる。
+        host="$(HOME="$dir" GIT_CONFIG_NOSYSTEM=1 git -C "$repo" remote get-url origin | sed -nE 's#^(ssh://)?git@([^:/]+)[:/].*#\2#p')"
+        [ -n "$host" ] || continue
+        # 選んでいないアカウントの owner は、既定のアカウントで接続する。
+        key="$(ssh -F "$dir/config" -G "$host" 2>/dev/null | awk '$1 == "identityfile" {print $2}')"
+        [ "$(cat "$dir/.ssh/${key##*/}")" = "ssh-ed25519 KEY-item-${expected#account-}" ] \
+            || fail "$label: $url の SSH 鍵が違います ($key)"
+        [ "$(HOME="$dir" GIT_CONFIG_NOSYSTEM=1 git -C "$repo" config user.signingkey)" = "ssh-ed25519 KEY-item-${expected#account-}" ] \
+            || fail "$label: $url の署名鍵が違います"
+    done
+}
+# 鍵が取れないときは、署名なしの設定を作らずに止まる。
+mkdir -p "$WORK/bin-missing"
+cp "$WORK/bin/mise" "$WORK/bin-missing/mise"
+cat > "$WORK/bin-missing/op" <<'EOF'
+#!/bin/sh
+[ "$3" = item-b ] || echo "ssh-ed25519 KEY-$3"
+EOF
+chmod +x "$WORK/bin-missing/op"
+if PATH="$WORK/bin-missing:$PATH" "${CHEZMOI[@]}" execute-template --init --promptMultichoice "Git accounts=account-a/account-b" \
+        < "$ROOT/.chezmoi.yaml.tmpl" > /dev/null 2>&1; then
+    fail ".chezmoi.yaml.tmpl: SSH 鍵を取得できないのに成功しました"
 fi
+
+check_accounts account-a account-a account-a
+check_accounts account-b account-b account-b
+check_accounts account-a/account-b account-a account-b
 
 # ── 4. run_after_ensure-signing-key の動作 ─────────────────────────
 # 利用者の agent.toml に書き足すスクリプトなので、構文だけでなく結果も確かめる。

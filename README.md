@@ -114,7 +114,9 @@ AI エージェントに作業させる場合も同じ手順で調べさせ, 根
 ## 1Password 連携
 
 - **SSH agent**: `~/.ssh/config` に OS に応じた `IdentityAgent` を自動設定
-- **commit signing**: `chezmoi init` のときに 1Password の `Github SSHキー` (ID で指定) から公開鍵を読み, 使うと答えると `op-ssh-sign` 経由の署名を自動設定
+- **Git アカウント**: `chezmoi init` のときに使うアカウントを選ぶ (複数可). 2 つ選ぶと片方が既定になり, もう片方は自分の owner のリポジトリだけで名前・メール・署名鍵・SSH 鍵が切り替わる. 選び直すときは `chezmoi init --prompt`. リモートが両方の owner にまたがるリポジトリでは後者が優先されるので, 必要なら `git config --local` で `user.name` / `user.email` / `user.signingkey` を指定する
+- **暗号化した設定**: アカウント情報など平文で公開できない値は `.secrets.sops.yaml` にまとめ, 1Password の `dotfiles sops key` だけで復号する. 編集: `SOPS_AGE_KEY="$(op item get xdlncnixyrj4zb2wirtu53wavi --account my.1password.com --fields label=password --reveal)" sops .secrets.sops.yaml`
+- **commit signing**: 選んだアカウントの公開鍵を 1Password から ID で読み, `op-ssh-sign` 経由の署名を自動設定
 - **署名の鍵の確認**: apply のたびに鍵が SSH agent から見えるか確かめ, 見えなければ `~/.config/1Password/ssh/agent.toml` に署名の鍵だけを ID で追加 (既存の設定は変更しない). それでも見えなければ警告を表示
 
 ## Karabiner-Elements (キーマッピング)

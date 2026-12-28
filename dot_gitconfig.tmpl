@@ -102,5 +102,30 @@
 [pretty]
     custom = "%C(magenta)%h%C(red)%d %C(yellow)%ar %C(green)%s %C(yellow)(%an)"
 
+{{- /* gitAccounts は chezmoi init で作られる。古い設定のままの Mac では無いので、そのときは切り替えを省く。 */}}
+{{- range $i, $a := (get . "gitAccounts" | default list) }}
+{{-   $host := ternary "github.com" (printf "github-%s" $a.id) (eq $i 0) }}
+{{-   range $owner := $a.owners }}
+{{-     if $a.signingkey }}
+
+[url "git@{{ $host }}:{{ $owner }}/"]
+    insteadOf = https://github.com/{{ $owner }}/
+{{-       if ne $i 0 }}
+    insteadOf = git@github.com:{{ $owner }}/
+    insteadOf = ssh://git@github.com/{{ $owner }}/
+{{-       end }}
+{{-     end }}
+{{-     if ne $i 0 }}
+
+[includeIf "hasconfig:remote.*.url:git@github.com:{{ $owner }}/**"]
+    path = ~/.gitconfig.{{ $a.id }}
+[includeIf "hasconfig:remote.*.url:https://github.com/{{ $owner }}/**"]
+    path = ~/.gitconfig.{{ $a.id }}
+[includeIf "hasconfig:remote.*.url:ssh://git@github.com/{{ $owner }}/**"]
+    path = ~/.gitconfig.{{ $a.id }}
+{{-     end }}
+{{-   end }}
+{{- end }}
+
 [include]
     path = ~/.gitconfig.local

@@ -1,0 +1,6 @@
+{{- /* SSH エージェントのどの鍵を使うかを IdentityFile で選ぶための公開鍵。秘密鍵は 1Password から出ない。 */ -}}
+{{- range (get . "gitAccounts" | default list) -}}
+{{-   if and (eq .id "primary") .signingkey -}}
+{{ .signingkey }}
+{{   end -}}
+{{- end -}}

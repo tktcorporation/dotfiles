@@ -1,53 +1,44 @@
-{{- /* ─── Git config profile ─── */ -}}
-{{- /* promptChoiceOnce は1文字入力で即確定してしまうため、promptStringOnce を使う。
-       "manual" と入力した場合のみ手動入力モード、それ以外は personal プリセット。
-       再選択したい場合は chezmoi init --prompt を使う。 */ -}}
-{{- $profileInput := promptStringOnce . "profile" "Git config profile (Enter=personal / 'manual'=手動入力)" -}}
-
-{{- $name := "" -}}
-{{- $email := "" -}}
-{{- if ne $profileInput "manual" -}}
-{{-   $name = "tktcorporation" -}}
-{{-   $email = "tktcorporation.go@gmail.com" -}}
-{{- else -}}
-{{-   $name = promptStringOnce . "name" "Git user name" -}}
-{{-   $email = promptStringOnce . "email" "Git email address" -}}
-{{- end -}}
-
-{{- /* ─── 1Password pre-flight (defense in depth) ─────────────
-       通常は setup.sh が Homebrew / 1Password / op の bootstrap と
-       サインインチェックを済ませてから chezmoi を起動する。
-       ここのチェックは `chezmoi init tktcorporation` を直接叩いた人向けの保険。
-       なお chezmoi の仕様上、このファイルは `chezmoi init` 時のみ評価され、
-       通常の `chezmoi apply` / `chezmoi update` では再評価されない
+{{- /* chezmoi の仕様上、このファイルは `chezmoi init` 時のみ評価され、`chezmoi apply` / `chezmoi update` では再評価されない
        (https://www.chezmoi.io/reference/commands/init/)。
 
-       op バイナリ存在 && アクティブなサインイン中 の二条件。
-       `op whoami` を使うのは、`op account list` だと「設定済みだがサインアウト中」
-       が ok 判定されてしまうため (PR #89 Codex review)。 */ -}}
-{{- $opStatus := output "sh" "-c" "command -v op >/dev/null 2>&1 && op whoami </dev/null >/dev/null 2>&1 && echo ok || echo missing" | trim -}}
-{{- /* writeToStderr は chezmoi に存在しない関数だったため fail のメッセージに統合。
-       fail はメッセージを stderr に出力して chezmoi を即終了させるので、
-       writeToStderr + fail のセットと同じ効果が一発で得られる。 */ -}}
-{{- if ne $opStatus "ok" -}}
-{{-   fail "\n==> ERROR: 1Password CLI が利用できないため chezmoi を続行できません。\n\n   推奨: setup.sh 経由で実行してください (bootstrap 込みで一気通貫):\n     bash <(curl -fsLS https://raw.githubusercontent.com/tktcorporation/dotfiles/main/setup.sh)\n\n   個別に準備する場合は:\n     - 1Password アプリと CLI をインストール (brew install --cask 1password 1password-cli)\n     - 1Password アプリで Settings → Developer → CLI 統合 ON\n     - op whoami でアクティブなサインインがあることを確認\n" -}}
+       ─── 暗号化した設定の復号 ───
+       公開リポジトリに平文で置けない値は .secrets.sops.yaml にまとめ、1Password に置いた鍵 1 つで復号する。
+       初回は mise の設定が未展開なので、版を指定して mise exec で呼ぶ。/ に移るのは、
+       カレントディレクトリの未信頼な .mise.toml で mise が止まるのを避けるため。
+       stdin /dev/null は op の対話プロンプト防止。 */ -}}
+{{- $decrypt := `
+SOPS_AGE_KEY="$(op item get xdlncnixyrj4zb2wirtu53wavi --account my.1password.com --fields label=password --reveal </dev/null)" || exit 0
+export SOPS_AGE_KEY
+cd / && mise exec sops@latest -- sops decrypt "$1" || true` -}}
+{{- $secrets := output "sh" "-c" $decrypt "sh" (joinPath .chezmoi.sourceDir ".secrets.sops.yaml") | trim -}}
+{{- if not $secrets -}}
+{{-   fail "\n==> ERROR: .secrets.sops.yaml を復号できないため chezmoi を続行できません。\n\n   推奨: setup.sh 経由で実行してください (bootstrap 込みで一気通貫):\n     bash <(curl -fsLS https://raw.githubusercontent.com/tktcorporation/dotfiles/main/setup.sh)\n\n   個別に準備する場合は:\n     - 1Password アプリと CLI、mise をインストール (brew install --cask 1password 1password-cli && brew install mise)\n     - 1Password アプリで Settings → Developer → CLI 統合 ON\n     - 1Password に「dotfiles sops key」があることを確認\n" -}}
 {{- end -}}
+{{- $known := (fromYaml $secrets).gitAccounts -}}
 
-{{- /* ─── SSH signing key from 1Password ─── */ -}}
-{{- /* ここに到達した時点で op はサインイン済みが保証されている。
-       それでもアイテムが見つからない可能性はあるので || true は残す。
-       stdin /dev/null は op の対話プロンプト防止（保険）。 */ -}}
-{{- /* アイテム「Github SSHキー」を、改名しても見つかるよう ID で指定する。鍵を作り直したら ID も更新する。 */ -}}
-{{- $signingkey := "" -}}
-{{- $detectedKey := output "sh" "-c" "op item get ieis572oupvly62n3c2nsc3hk4 --account my.1password.com --fields public_key </dev/null 2>/dev/null || true" | trim -}}
-{{- if $detectedKey -}}
-{{-   $useKey := promptBoolOnce . "useDetectedKey" (printf "Use this SSH key for commit signing?\n  %s" $detectedKey) -}}
-{{-   if $useKey -}}
-{{-     $signingkey = $detectedKey -}}
+{{- /* ─── Git アカウント ───
+       使うアカウントを選ぶ。何も選ばなければ全部。回答は data に残り、選び直すときは chezmoi init --prompt を使う。
+       .secrets.sops.yaml に書いた順で、選んだ中の先頭が既定 (primary)、次が owners のリポジトリだけで使う secondary になる。 */ -}}
+{{- $names := list -}}
+{{- range $known -}}{{- $names = append $names .name -}}{{- end -}}
+{{- $selected := promptMultichoiceOnce . "accounts" "Git accounts" $names $names -}}
+
+{{- /* 公開鍵が取れないまま進めると、気付かないうちに署名なしのコミットになるため、init を止める。 */ -}}
+{{- $readKey := "op item get \"$1\" --account \"$2\" --fields public_key </dev/null 2>/dev/null || true" -}}
+{{- $gitAccounts := list -}}
+{{- range $known -}}
+{{-   if has .name $selected -}}
+{{-     $key := output "sh" "-c" $readKey "sh" .opItem .opAccount | trim -}}
+{{-     if not $key -}}
+{{-       fail (printf "1Password (%s) から %s の SSH 鍵を取得できません。サインインとアイテム ID を確認してください" .opAccount .name) -}}
+{{-     end -}}
+{{-     $gitAccounts = append $gitAccounts (dict "id" (ternary "secondary" "primary" (gt (len $gitAccounts) 0))
+          "name" .name "email" .email "signingkey" $key "opAccount" .opAccount "owners" (splitList " " .owners | compact)) -}}
 {{-   end -}}
 {{- end -}}
+{{- if or (not $gitAccounts) (gt (len $gitAccounts) 2) -}}
+{{-   fail "Git accounts は 1 つか 2 つ選んでください (chezmoi init --prompt)" -}}
+{{- end -}}
 
-data:
-  name: {{ $name | quote }}
-  email: {{ $email | quote }}
-  signingkey: {{ $signingkey | quote }}
+{{- $default := first $gitAccounts -}}
+{{ dict "data" (dict "accounts" $selected "gitAccounts" $gitAccounts "name" $default.name "email" $default.email "signingkey" $default.signingkey) | toYaml }}

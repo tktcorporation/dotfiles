@@ -159,6 +159,12 @@ if ! command -v chezmoi >/dev/null 2>&1; then
     brew install chezmoi
 fi
 
+# .chezmoi.yaml.tmpl が mise 経由の sops で .secrets.sops.yaml を復号する。
+if ! command -v mise >/dev/null 2>&1; then
+    echo "==> Installing mise..."
+    brew install mise
+fi
+
 # 1Password アプリ (GUI): 既存の /Applications/1Password.app を尊重。
 # Mac App Store や公式 DMG で入れた場合と衝突しないよう、ディレクトリの
 # 有無で判定してから cask インストールする。
@@ -188,7 +194,7 @@ if ! op whoami </dev/null >/dev/null 2>&1; then
 ==> 1Password にサインインしてください
 
 1Password アプリと CLI は準備できました。最後のひと手間として、
-サインインが必要です。chezmoi はここから SSH 署名キーを取得します。
+サインインが必要です。chezmoi はここから設定の復号鍵と SSH 署名キーを取得します。
 
 ▶ やること:
   1. 1Password アプリを起動してサインイン
