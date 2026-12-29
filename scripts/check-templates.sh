@@ -167,8 +167,28 @@ check_identity git@github.com:someone/x.git account-b block
 check_identity https://example.com/org-a/x.git account-b block
 check_identity https://user:secret-token@github.com/someone/x.git account-b block
 ! grep -q secret-token "$WORK/err" || fail "identity: 認証情報が表示されます"
+# 2 番目が既定のこの構成では org-a が既定でない。includeIf が効かない書き方は止める。
+check_identity git@github.com:Org-A/x.git account-b block
+check_identity git://github.com/org-a/x.git account-b block
+check_identity ssh://git@ssh.github.com:443/tktcorporation/x.git account-b pass
+check_identity https://GitHub.com/org-b/x account-b pass
+check_identity https://github.com/someone/x.git account-b block
 git -C "$dir/identity" config identity.confirmed true
 (cd "$dir/identity" && HOME="$dir" GIT_CONFIG_NOSYSTEM=1 sh "$dir/confirm.sh") || fail "identity: 許可した後も止まります"
+
+# 設定のフックから実際に呼ばれることを確かめる (対応していない git では省く)。
+if [ "$(printf '2.54\n%s\n' "$(git version | awk '{print $3}')" | sort -V | head -n 1)" = 2.54 ]; then
+    mkdir -p "$dir/.config/git"
+    cp "$dir/confirm.sh" "$dir/.config/git/confirm-identity.sh"
+    chmod +x "$dir/.config/git/confirm-identity.sh"
+    git -C "$dir/identity" config --unset identity.confirmed
+    if HOME="$dir" GIT_CONFIG_NOSYSTEM=1 git -C "$dir/identity" -c commit.gpgsign=false commit -q --allow-empty -m x 2>"$WORK/err"; then
+        fail "identity: git commit がフックで止まりません"
+    fi
+    grep -q 'コミットを止めました' "$WORK/err" || fail "identity: フック以外の理由で失敗しました"
+else
+    echo "WARN: git 2.54 未満のため、設定のフックからの呼び出しは確認しません" >&2
+fi
 
 # ── 4. run_after_ensure-signing-key の動作 ─────────────────────────
 # 利用者の agent.toml に書き足すスクリプトなので、構文だけでなく結果も確かめる。

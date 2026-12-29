@@ -18,7 +18,8 @@ cd / && mise exec sops@latest -- sops decrypt "$1" || true` -}}
 
 {{- /* ─── Git アカウント ───
        使うアカウントを選ぶ。何も選ばなければ全部。回答は data に残り、選び直すときは chezmoi init --prompt を使う。
-       .secrets.sops.yaml に書いた順で、選んだ中の先頭が既定 (primary)、次が owners のリポジトリだけで使う secondary になる。 */ -}}
+       .secrets.sops.yaml に書いた順で、選んだ中の先頭が primary、次が secondary になる (SSH の接続先の割り当てに使う)。
+       git の既定のアカウントは .chezmoitemplates/default-git-account が選ぶ。 */ -}}
 {{- $names := list -}}
 {{- range $known -}}{{- $names = append $names .name -}}{{- end -}}
 {{- $selected := promptMultichoiceOnce . "accounts" "Git accounts" $names $names -}}

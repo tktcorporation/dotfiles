@@ -73,6 +73,8 @@ export async function fakeGitHubCheckout(
   const cwd = join(caseDir, 'work');
   await mkdir(cwd);
   git(cwd, 'init', '-q', '-b', 'main');
+  // 利用者のグローバル設定にある名前の確認フックで、架空の owner へのコミットが止まらないようにする。
+  git(cwd, 'config', 'identity.confirmed', 'true');
   await writeFile(join(cwd, 'README'), 'seed');
   git(cwd, 'add', 'README');
   git(cwd, 'commit', '-qm', 'seed');
