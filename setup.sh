@@ -189,7 +189,8 @@ fi
 # `op whoami` は認証ダイアログを出さず、アプリ連携が有効でも未認証の
 # ターミナルでは失敗するので、先に `op signin` で認証を求める。
 # signin の stdout は手動サインインだとセッショントークンになるので捨てる。
-# </dev/null は op が対話プロンプトに入るのを防ぐためのガード。
+# signin はアカウントが 1 つも無いと、</dev/null でも端末 (/dev/tty) に
+# 登録するかを尋ねて止まるので、アカウントが見えるときだけ呼ぶ。
 # アカウントは .chezmoi.yaml.tmpl が鍵を読む先に揃える。
 OP_ACCOUNT_ADDRESS="my.1password.com"
 
@@ -197,7 +198,7 @@ op_is_authenticated() {
     op whoami --account "$OP_ACCOUNT_ADDRESS" </dev/null >/dev/null 2>&1
 }
 
-if ! op_is_authenticated; then
+if ! op_is_authenticated && [ -n "$(op account list </dev/null 2>/dev/null)" ]; then
     op signin --account "$OP_ACCOUNT_ADDRESS" </dev/null >/dev/null || true
 fi
 

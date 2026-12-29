@@ -55,7 +55,7 @@ ensure_key() (
 
     read -r ITEM_ID VAULT_ID <<<"$(op item list --account "$op_account" --categories "SSH Key" --format json </dev/null 2>/dev/null \
         | jq -r --arg fp "$FINGERPRINT" '.[] | select(.additional_information == $fp) | "\(.id) \(.vault.id)"')"
-    [ -n "$ITEM_ID" ] || warn_and_exit "op で鍵を見つけられませんでした。op whoami でサインインを確かめ、もう一度 chezmoi apply してください。"
+    [ -n "$ITEM_ID" ] || warn_and_exit "op で鍵を見つけられませんでした。op signin --account $op_account でサインインし、もう一度 chezmoi apply してください。"
 
     if ! grep -qF -- "$ITEM_ID" "$AGENT_TOML"; then
         echo "==> Adding the commit signing key to $AGENT_TOML..."
