@@ -181,15 +181,58 @@ fi
 
 # ── 1Password サインイン状態チェック (ユーザー操作必須) ────────
 # op バイナリまでは自動で揃えられるが、サインインはユーザーにしか
-# できない。未サインインなら明確な手順を示して止める。
+# できない。認証できなければ明確な手順を示して止める。
 #
 # `op whoami` は **認証必須** のコマンドなので、サインアウト中や
 # セッション失効中なら exit 非ゼロで失敗する。`op account list` は
-# 「アカウント設定の有無」しか確認しないため、サインアウト中でも通って
-# しまう (PR #89 Codex review で指摘) ため使わない。
-# </dev/null は op が対話プロンプトに入るのを防ぐためのガード。
-if ! op whoami </dev/null >/dev/null 2>&1; then
-    cat >&2 <<'EOF'
+# 「アカウント設定の有無」しか確認しないため判定に使わない。
+# `op whoami` は認証ダイアログを出さず、アプリ連携が有効でも未認証の
+# ターミナルでは失敗するので、先に `op signin` で認証を求める。
+# 手動サインインの signin はセッショントークンの export 文を出力するので、
+# eval してこのシェルと chezmoi に引き継ぐ (アプリ連携では何も引き継がない)。
+# signin はアカウントが 1 つも無いと、</dev/null でも端末 (/dev/tty) に
+# 登録するかを尋ねて止まるので、アカウントが見えるときだけ呼ぶ。
+# アカウントは .chezmoi.yaml.tmpl が鍵を読む先に揃える。
+OP_ACCOUNT_ADDRESS="my.1password.com"
+
+op_is_authenticated() {
+    op whoami --account "$OP_ACCOUNT_ADDRESS" </dev/null >/dev/null 2>&1
+}
+
+if ! op_is_authenticated && [ -n "$(op account list </dev/null 2>/dev/null)" ]; then
+    if op_session_env="$(op signin --account "$OP_ACCOUNT_ADDRESS" </dev/null)"; then
+        eval "$op_session_env"
+    fi
+fi
+
+if ! op_is_authenticated; then
+    # macOS がターミナルに他アプリのデータ読み取りを許していないと、op は
+    # アプリの設定ファイルを読めず、アプリ連携を ON にしていても認証できない。
+    op_debug_log="$(op --debug account list </dev/null 2>&1 || true)"
+    if [[ "$op_debug_log" == *"settings.json: operation not permitted"* ]]; then
+        cat >&2 <<'EOF'
+
+==> macOS が op による 1Password の設定ファイルの読み取りを拒否しています
+
+先に 1Password アプリの Settings → Developer → "Integrate with 1Password CLI" を
+ON にしてから、次のどちらかを行ってください。
+
+▶ A) ターミナルに権限を与える
+  1. システム設定 → プライバシーとセキュリティ → ファイルとフォルダ で、
+     使っているターミナルの他アプリ (1Password) のデータへのアクセスを ON
+     (項目が無ければ「フルディスクアクセス」に追加。この場合はターミナルで
+     動くすべてのプログラムが保護されたデータを読めるようになります)
+  2. ターミナルを ⌘Q で終了して開き直す
+  3. もう一度 setup.sh を実行
+
+▶ B) 権限を変えずに、アプリ連携を環境変数で指定する (このシェルの間だけ有効)
+       export OP_BIOMETRIC_UNLOCK_ENABLED=true
+     のあと、もう一度 setup.sh を実行
+     新しいシェルで chezmoi apply するときも、同じ指定か A の権限が必要です
+
+EOF
+    else
+        cat >&2 <<'EOF'
 
 ==> 1Password にサインインしてください
 
@@ -200,15 +243,14 @@ if ! op whoami </dev/null >/dev/null 2>&1; then
   1. 1Password アプリを起動してサインイン
   2. アプリ内 Settings → Developer → "Integrate with 1Password CLI" を ON
   3. ターミナルを開き直す (shellenv 再読込のため)
-  4. 確認:
-       op whoami         # アカウント情報が表示されればOK (アクティブなセッションが必要)
-  5. もう一度 setup.sh を実行
+  4. もう一度 setup.sh を実行し、表示される認証ダイアログを許可
 
 補足: GUI を使わず CLI だけでサインインしたい場合は:
-       op account add
-       op signin
+       op account add --address my.1password.com
+       eval "$(op signin --account my.1password.com)"
 
 EOF
+    fi
     exit 1
 fi
 
