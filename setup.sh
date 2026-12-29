@@ -225,6 +225,7 @@ ON にしてから、次のどちらかを行ってください。
 ▶ B) 権限を変えずに、アプリ連携を環境変数で指定する (このシェルの間だけ有効)
        export OP_BIOMETRIC_UNLOCK_ENABLED=true
      のあと、もう一度 setup.sh を実行
+     新しいシェルで chezmoi apply するときも、同じ指定か A の権限が必要です
 
 EOF
     else
