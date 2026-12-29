@@ -1,44 +1,42 @@
-# Codex ペアプロ活用ルール
+Codex CLI (`codex`) はセカンドオピニオンを得るためのツール。判断が分かれる場面では Codex に壁打ちする。
 
-## 原則
+## 使うとよい場面
 
-Codex CLI (`codex`) はセカンドオピニオンを得るためのツール。
-**自分（Claude Code）だけで完結させず、判断が分かれる場面では Codex に壁打ちする。**
+どれも必須ではない。codex が使えない環境では、文脈を持たないサブエージェントに同じことを頼む。
 
-## 必ず Codex を使う場面（MUST）
+- **レビューループのラウンド**: `codex review --base <default-branch>`。サブエージェントのレビューの代わりに選べる（`pr-self-review.md` の手順 1）。ループでは各ラウンドの修正をコミットしてから次に渡すため、`--uncommitted` では対象が空になる。`--uncommitted` はコミット前の手元確認にだけ使う
+- **設計方針が 2 つ以上あり迷う**: `codex exec "2案のトレードオフを分析して: ..."`
+- **バグ原因が 10 分以上特定できない**: `codex exec "このエラーの原因を調査して: ..."`
 
-| トリガー | コマンド例 |
-|---------|-----------|
-| **PR 作成・push 前のレビュー** | `codex review --uncommitted` または `codex review --base main` |
-| **設計方針が2つ以上あり迷っている** | `codex exec "以下の2案のトレードオフを分析して: ..."` |
-| **バグの原因が10分以上特定できない** | `codex exec "このエラーの原因を調査して: $(cat relevant_file.py)"` |
-
-## 積極的に Codex を使う場面（SHOULD）
-
-- リファクタリング案の比較検討
-- テストケース・エッジケースの洗い出し
-- 複雑なSQLの妥当性チェック
-- 既存コードの意図がわからないときの解読
+リファクタ案の比較、エッジケースの洗い出し、SQL の妥当性チェック、既存コードの解読でも使える。
 
 ## 使い方
 
 ```bash
-# 非インタラクティブ実行（結果をそのまま受け取る）
-codex exec "プロンプト"
+codex exec -c sandbox_mode='"danger-full-access"' "プロンプト"                        # 非インタラクティブ実行
+codex review -c sandbox_mode='"danger-full-access"' --uncommitted                     # ワークツリーのレビュー
+codex exec -c sandbox_mode='"danger-full-access"' "エッジケースを洗い出して" < file   # ファイル渡し
 
-# コードレビュー（専用サブコマンド）
-codex review --uncommitted                    # ワークツリーの変更をレビュー
-codex review --base main                      # main からの差分をレビュー
-codex review --commit <SHA>                   # 特定コミットをレビュー
-
-# ファイル内容を渡して分析
-codex exec "この関数のエッジケースを洗い出して" < path/to/file.py
+# default branch 差分のレビュー。ブランチ名は origin/HEAD から導出する（worktree.md 参照）
+default_branch="$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's@^origin/@@')"
+codex review -c sandbox_mode='"danger-full-access"' --base "$default_branch"
 ```
 
-## 実行時の注意
+インタラクティブモード（引数なし `codex`）は使わない。大きなプロンプトは `timeout 120` を付ける。Codex の出力は参考意見で、最終判断は自分が行う。
 
-- `codex exec` は非インタラクティブなので Bash ツールから直接実行できる
-- `codex review` も同様に非インタラクティブ
-- **インタラクティブモード（引数なしの `codex`）は使わない**（Bash ツールと相性が悪い）
-- タイムアウトに注意: 大きなプロンプトは `timeout 120` を付ける
-- Codex の出力は参考意見。最終判断は自分（Claude Code）が行う
+## サンドボックスを無効化する条件
+
+`-c sandbox_mode='"danger-full-access"'` は Codex 側のサンドボックスを無効化する指定で、次の 2 条件を両方満たす環境でだけ付ける。
+
+1. `codex sandbox -- /bin/true` が `bwrap: No permissions to create a new namespace` で失敗する（kernel が nested user namespace を許可しない）
+2. 実行環境そのものがコンテナ・VM の内側にあり、host から隔離されている
+
+判定はコンテナの rebuild 後と Codex の更新後に毎回やり直す。判定が通る環境ではフラグを外し、Codex の隔離をそのまま使う。隔離されていない host で 1 が失敗するなら、無効化ではなく bubblewrap が動く条件を整える（unprivileged user namespace の許可、setuid の bubblewrap 等）。
+
+無効化すると、ホストカーネルは外側のコンテナ・VM が引き続き守るが、ワークスペース・実行環境内の認証情報・ネットワークを Codex から守る境界は無くなる。認証情報を置いた環境では、その到達範囲を許容できることが前提になる。
+
+1 が失敗する環境では、Codex は `sandbox: workspace-write` と表示したまま隔離なしで実行し、フラグを忘れても exit 0 で完走する。表示を防御と読み替えず、その環境ではフラグを常時付ける。
+
+コンテナの seccomp を緩めて user namespace を解禁する対処はしない。失う防御が実行環境の全プロセスに及ぶ一方、得られるのは Codex 単体の隔離だけで、共有テンプレート経由で外側に VM を持たない環境にも緩和が届く。
+
+`-c` で config を上書きする方式に揃えるのは、`--dangerously-bypass-approvals-and-sandbox` が `codex exec` 専用で、`codex review` では `-c` でしか sandbox を切り替えられないため。`approval_policy` は非インタラクティブ実行で既定が `never` なので省略する。

@@ -29,6 +29,9 @@ auto_install = true
 
 # pipx バックエンドで uvx を使う設定
 pipx.uvx = true
+# 公開から 12 時間未満のリリースを入れない。方針は README の「サプライチェーン対策」を参照。
+# conf.d/shared.toml より優先される。
+minimum_release_age = "12h"
 
 [tasks.chromium-path]
 run = "ls ~/.cache/ms-playwright/chromium-*/chrome-linux/chrome | head -1"
