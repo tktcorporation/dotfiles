@@ -94,7 +94,7 @@ check_accounts() {
         sed 's/^/    /' "$WORK/err"
         return
     fi
-    for src in dot_gitconfig:.gitconfig dot_gitconfig.secondary:.gitconfig.secondary private_dot_ssh/private_config:config \
+    for src in dot_gitconfig:.gitconfig dot_gitconfig.primary:.gitconfig.primary dot_gitconfig.secondary:.gitconfig.secondary private_dot_ssh/private_config:config \
             private_dot_ssh/github-primary.pub:.ssh/github-primary.pub private_dot_ssh/github-secondary.pub:.ssh/github-secondary.pub; do
         chezmoi --source "$ROOT" --config "$dir/chezmoi.yaml" --persistent-state "$WORK/state.boltdb" \
             execute-template < "$ROOT/${src%%:*}.tmpl" > "$dir/${src#*:}" || fail "$label: ${src%%:*} の展開に失敗しました"
@@ -137,6 +137,38 @@ fi
 check_accounts account-a account-a account-a
 check_accounts account-b account-b account-b
 check_accounts account-a/account-b account-a account-b
+
+# tktcorporation を持つアカウントは、2 番目でも既定になる。SSH の接続先の割り当ては変わらない。
+sed 's/owners: org-b org-b2/owners: org-b org-b2 tktcorporation/' "$WORK/bin/mise" > "$WORK/mise-default"
+cp "$WORK/mise-default" "$WORK/bin/mise"
+check_accounts account-a/account-b account-a account-b
+dir="$WORK/accounts/account-a+account-b"
+"${CHEZMOI[@]}" --config "$dir/chezmoi.yaml" execute-template \
+    < "$ROOT/dot_config/git/executable_confirm-identity.sh.tmpl" > "$dir/confirm.sh"
+shellcheck "$dir/confirm.sh" || fail "confirm-identity: shellcheck の指摘があります"
+
+# $1: リモートの URL (空ならリモート無し)  $2: 期待する名前  $3: pass か block
+check_identity() {
+    local repo="$dir/identity" name result=pass
+    rm -rf "$repo"
+    git init -q "$repo"
+    [ -z "$1" ] || git -C "$repo" remote add origin "$1"
+    name="$(HOME="$dir" GIT_CONFIG_NOSYSTEM=1 git -C "$repo" config user.name)"
+    [ "$name" = "$2" ] || fail "identity: ${1:-リモート無し} の名前が $name です (期待: $2)"
+    (cd "$repo" && HOME="$dir" GIT_CONFIG_NOSYSTEM=1 sh "$dir/confirm.sh" 2>"$WORK/err") || result=block
+    [ "$result" = "$3" ] || fail "identity: ${1:-リモート無し} が $result です (期待: $3)"
+}
+check_identity "" account-b pass
+check_identity /tmp/local.git account-b pass
+check_identity git@github.com:org-a/x.git account-a pass
+check_identity git@github-secondary:tktcorporation/x.git account-b pass
+check_identity https://github.com/Org-B/x account-b pass
+check_identity git@github.com:someone/x.git account-b block
+check_identity https://example.com/org-a/x.git account-b block
+check_identity https://user:secret-token@github.com/someone/x.git account-b block
+! grep -q secret-token "$WORK/err" || fail "identity: 認証情報が表示されます"
+git -C "$dir/identity" config identity.confirmed true
+(cd "$dir/identity" && HOME="$dir" GIT_CONFIG_NOSYSTEM=1 sh "$dir/confirm.sh") || fail "identity: 許可した後も止まります"
 
 # ── 4. run_after_ensure-signing-key の動作 ─────────────────────────
 # 利用者の agent.toml に書き足すスクリプトなので、構文だけでなく結果も確かめる。

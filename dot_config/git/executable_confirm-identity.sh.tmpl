@@ -1,0 +1,48 @@
+{{- $accounts := get . "gitAccounts" | default list -}}
+{{- if $accounts -}}
+#!/bin/sh
+# 持ち主が分からないリモートのリポジトリでは、使う名前を確認するまでコミットを止める (pre-commit)。
+# 対話で聞かないのは、エディタやエージェントからのコミットでは入力を受け付けられないため。
+# リモートの URL は認証情報を含みうるので、表示するのはホストと owner だけにする。
+known=" {{ range $a := $accounts }}{{ range $a.owners }}{{ . | lower }} {{ end }}{{ end }}"
+
+[ "$(git config --type=bool identity.confirmed)" = true ] && exit 0
+# リポジトリで名前を指定してあれば、選択済みとみなす。
+git config --local user.email >/dev/null && exit 0
+
+unknown=""
+for url in $(git config --get-regexp '^remote\..*\.url$' | cut -d' ' -f2); do
+    case "$url" in
+        file://*) continue ;;
+        *://*) rest="${url#*://}"; authority="${rest%%/*}"; path="${rest#*/}" ;;
+        /* | .*) continue ;;
+        *:*) authority="${url%%:*}"; path="${url#*:}" ;;
+        *) continue ;;
+    esac
+    host="${authority##*@}"
+    owner="$(printf '%s' "${path%%/*}" | tr '[:upper:]' '[:lower:]')"
+    case "$host" in
+        github.com | github-primary | github-secondary)
+            case "$known" in *" $owner "*) exit 0 ;; esac
+            ;;
+    esac
+    unknown="$unknown $host/$owner"
+done
+# ネットワーク上のリモートが無いリポジトリは、既定の名前でコミットする。
+[ -n "$unknown" ] || exit 0
+
+cat >&2 <<MESSAGE
+コミットを止めました: 使う名前を確認していないリポジトリです (リモート:$unknown)
+  現在の名前: $(git config user.name) <$(git config user.email)>
+
+この名前でよければ:
+  git config --local identity.confirmed true
+別の名前を使うなら:
+  git config --local user.name <名前>
+  git config --local user.email <メール>
+  git config --local user.signingkey <公開鍵>
+
+エージェントは、どちらにするかを利用者に確認してから実行してください。
+MESSAGE
+exit 1
+{{ end -}}

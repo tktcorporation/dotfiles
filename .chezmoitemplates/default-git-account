@@ -1,0 +1,10 @@
+{{- /* 既定の Git アカウントの id を出力する。tktcorporation を owners に持つアカウント、無ければ先頭。
+       id (primary / secondary) は SSH の接続先の割り当てに使うので、既定の選択とは分ける。 */ -}}
+{{- $id := "" -}}
+{{- range $a := (get . "gitAccounts" | default list) -}}
+{{-   if has "tktcorporation" $a.owners }}{{ $id = $a.id }}{{ end -}}
+{{- end -}}
+{{- if not $id -}}
+{{-   with (get . "gitAccounts" | default list) }}{{ $id = (first .).id }}{{ end -}}
+{{- end -}}
+{{- $id -}}

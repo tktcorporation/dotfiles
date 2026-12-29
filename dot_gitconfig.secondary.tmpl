@@ -1,6 +1,7 @@
-{{- /* 2 つ目のアカウントを選んだときだけ、~/.gitconfig から includeIf で読む。それ以外は空になり、ファイルは作られない。 */ -}}
+{{- /* 既定でないアカウントのときだけ、~/.gitconfig から includeIf で読む。それ以外は空になり、ファイルは作られない。 */ -}}
+{{- $default := includeTemplate "default-git-account" . -}}
 {{- range $a := (get . "gitAccounts" | default list) -}}
-{{-   if eq $a.id "secondary" -}}
+{{-   if and (eq $a.id "secondary") (ne $a.id $default) -}}
 [user]
     name = {{ $a.name | quote }}
     email = {{ $a.email | quote }}

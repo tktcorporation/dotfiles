@@ -1,14 +1,20 @@
 {{- /* name/email/signingkey は手入力され得るので quote で "..." に包みエスケープする。
        素のままだと # ; がコメント扱いになり、" \ を含むと構文エラーになるため。 */ -}}
+{{- /* gitAccounts があれば既定のアカウントを選び直す。無ければ chezmoi init の回答をそのまま使う。 */}}
+{{- $default := includeTemplate "default-git-account" . }}
+{{- $me := dict "name" .name "email" .email "signingkey" .signingkey }}
+{{- range $a := (get . "gitAccounts" | default list) }}
+{{-   if eq $a.id $default }}{{ $me = $a }}{{ end }}
+{{- end -}}
 [user]
-    name = {{ .name | quote }}
-    email = {{ .email | quote }}
+    name = {{ $me.name | quote }}
+    email = {{ $me.email | quote }}
     useConfigOnly = true
-{{- if ne .signingkey "" }}
-    signingkey = {{ .signingkey | quote }}
+{{- if ne $me.signingkey "" }}
+    signingkey = {{ $me.signingkey | quote }}
 {{- end }}
 
-{{- if ne .signingkey "" }}
+{{- if ne $me.signingkey "" }}
 
 [gpg]
     format = ssh
@@ -115,7 +121,7 @@
     insteadOf = ssh://git@github.com/{{ $owner }}/
 {{-       end }}
 {{-     end }}
-{{-     if ne $i 0 }}
+{{-     if ne $a.id $default }}
 
 [includeIf "hasconfig:remote.*.url:git@github.com:{{ $owner }}/**"]
     path = ~/.gitconfig.{{ $a.id }}
@@ -125,6 +131,14 @@
     path = ~/.gitconfig.{{ $a.id }}
 {{-     end }}
 {{-   end }}
+{{- end }}
+
+{{- /* 設定で足すフック (git 2.54 以降) は、リポジトリ側の core.hooksPath や .git/hooks と併せて実行される。 */}}
+{{- if get . "gitAccounts" }}
+
+[hook "confirm-identity"]
+    event = pre-commit
+    command = ~/.config/git/confirm-identity.sh
 {{- end }}
 
 [include]
