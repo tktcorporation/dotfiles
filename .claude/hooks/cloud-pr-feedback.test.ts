@@ -221,6 +221,9 @@ describe('connector feedback boundary', () => {
         'user.name=Test',
         '-c',
         'user.email=test@example.com',
+        // 利用者のグローバル設定にある名前の確認フックで、架空の owner へのコミットが止まらないようにする。
+        '-c',
+        'identity.confirmed=true',
         'commit',
         '--allow-empty',
         '-q',
@@ -257,6 +260,9 @@ describe('connector feedback boundary', () => {
         'user.name=Test',
         '-c',
         'user.email=test@example.com',
+        // 利用者のグローバル設定にある名前の確認フックで、架空の owner へのコミットが止まらないようにする。
+        '-c',
+        'identity.confirmed=true',
         'commit',
         '--allow-empty',
         '-q',
