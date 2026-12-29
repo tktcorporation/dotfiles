@@ -188,7 +188,8 @@ fi
 # 「アカウント設定の有無」しか確認しないため判定に使わない。
 # `op whoami` は認証ダイアログを出さず、アプリ連携が有効でも未認証の
 # ターミナルでは失敗するので、先に `op signin` で認証を求める。
-# signin の stdout は手動サインインだとセッショントークンになるので捨てる。
+# 手動サインインの signin はセッショントークンの export 文を出力するので、
+# eval してこのシェルと chezmoi に引き継ぐ (アプリ連携では何も引き継がない)。
 # signin はアカウントが 1 つも無いと、</dev/null でも端末 (/dev/tty) に
 # 登録するかを尋ねて止まるので、アカウントが見えるときだけ呼ぶ。
 # アカウントは .chezmoi.yaml.tmpl が鍵を読む先に揃える。
@@ -199,7 +200,9 @@ op_is_authenticated() {
 }
 
 if ! op_is_authenticated && [ -n "$(op account list </dev/null 2>/dev/null)" ]; then
-    op signin --account "$OP_ACCOUNT_ADDRESS" </dev/null >/dev/null || true
+    if op_session_env="$(op signin --account "$OP_ACCOUNT_ADDRESS" </dev/null)"; then
+        eval "$op_session_env"
+    fi
 fi
 
 if ! op_is_authenticated; then

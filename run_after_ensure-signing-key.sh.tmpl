@@ -55,7 +55,7 @@ ensure_key() (
 
     read -r ITEM_ID VAULT_ID <<<"$(op item list --account "$op_account" --categories "SSH Key" --format json </dev/null 2>/dev/null \
         | jq -r --arg fp "$FINGERPRINT" '.[] | select(.additional_information == $fp) | "\(.id) \(.vault.id)"')"
-    [ -n "$ITEM_ID" ] || warn_and_exit "op で鍵を見つけられませんでした。eval \"\$(op signin --account $op_account)\" でサインインし、もう一度 chezmoi apply してください。"
+    [ -n "$ITEM_ID" ] || warn_and_exit "op で鍵を見つけられませんでした。eval \"\$(op signin --account $op_account)\" でサインインし、もう一度 chezmoi apply してください。認証できないときは、ターミナルが 1Password のデータを読む権限か、OP_BIOMETRIC_UNLOCK_ENABLED=true の指定を確かめてください。"
 
     if ! grep -qF -- "$ITEM_ID" "$AGENT_TOML"; then
         echo "==> Adding the commit signing key to $AGENT_TOML..."
