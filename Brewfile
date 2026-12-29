@@ -21,20 +21,13 @@ brew "mas"
 brew "mise"
 
 # ─── Development Tools ───
-brew "cocoapods"
-brew "fastlane"
 # GNU 版の基本コマンド (gtimeout 等)。macOS 標準の BSD 版に無い timeout を、
 # プロジェクトの mise タスクや Claude Code フックが「あれば使う」形で利用している。
 brew "coreutils"
 # シェルスクリプトの静的検査。scripts/check-templates.sh (push 前の検証) が使う。
 brew "shellcheck"
 
-# ─── Media & Utilities ───
-brew "ffmpeg"
-brew "exiftool"
-
-# ─── Security & Networking ───
-brew "cloudflared"
+# ─── Security ───
 brew "clamav"
 
 # ─── Cloud ───
@@ -94,6 +87,11 @@ if OS.mac?
 
   # ─── Other ───
   cask "thunderbird"
+
+  # ─── Homebrew で入れられないアプリ (手動で導入する) ───
+  # AI Usage (com.burakgon.aiusage): cask が無い。
+  # Cross Recorder: tktcorporation/cross-recorder の GitHub Releases から入れる。
+  # Company Portal: 会社の端末管理 (Microsoft Intune) 用。
 
   # ─── Mac App Store ───
   # mas install requires App Store sign-in

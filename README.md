@@ -79,6 +79,30 @@ run_after_notify-brew-outdated.sh.tmpl       # apply 毎に Homebrew の更新�
 
 自己更新機能を持つ cask (`auto_updates true`: Chrome, Slack, Cursor 等) は, brew では未インストール時の導入だけを行い, 更新は各アプリの updater に任せています (`HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1`). brew による upgrade はアプリ自身の updater と競合して失敗しやすく, 回避のためにターミナルへ App Management 権限を与えるのも権限が広すぎるためです. brew でまとめて更新したい場合は `brew upgrade --greedy` を使います.
 
+### Homebrew の棚卸し
+
+常用する CLI とアプリは先に Brewfile に追加する。言語ランタイムや uv は
+`dot_config/mise/config.toml` で管理し、プロジェクト専用ツールは各プロジェクトに置く。
+
+```sh
+cd "$(chezmoi source-path)"
+bash scripts/brew-audit.sh
+```
+
+毎回の `chezmoi apply` でも同じ照合を行う。直接導入した formula と全 cask の
+未記載分、宣言済みの未導入分を表示する。出力がなければ差分なし。依存として
+導入された formula、tap、App Store、手動配置したアプリは対象外。
+名前の変更や別名でも差分が出るため、削除前に用途と依存元を確認する。
+
+- 残すものは Brewfile に追記し、`chezmoi apply` で反映する。
+- 不要な formula は `brew uses --installed NAME` で依存元を調べ、
+  スクリプトやサービスからの利用も確認してから `brew uninstall --formula NAME` で外す。
+- 不要なアプリはデータの保存先を確認して `brew uninstall --cask NAME` で外す。
+- 残った依存は `brew autoremove --dry-run` で確認し、最後に再照合する。
+
+`brew bundle cleanup --force` は依存関係の判定に問題があると必要なライブラリまで
+削除し得るため自動実行しない。更新状況は別途 `brew outdated` で確認する。
+
 ## ランタイム管理
 
 [mise](https://mise.jdx.dev/) で node, python, bun, pnpm, uv 等を一元管理しています.

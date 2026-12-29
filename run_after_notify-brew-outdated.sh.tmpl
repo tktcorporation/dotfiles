@@ -19,6 +19,10 @@ load_brew_shellenv
 
 command -v brew >/dev/null 2>&1 || exit 0
 
+# 手動インストールは Brewfile の変更を伴わないため apply ごとに確認する。
+bash {{ joinPath .chezmoi.sourceDir "scripts" "brew-audit.sh" | quote }} ||
+    echo "警告: Homebrew と Brewfile の照合に失敗しました" >&2
+
 export HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1
 OUTDATED="$(brew outdated --verbose 2>/dev/null | grep -v '^==>\|^✔' || true)"
 [ -z "$OUTDATED" ] && exit 0
