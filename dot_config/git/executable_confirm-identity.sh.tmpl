@@ -1,0 +1,69 @@
+{{- $accounts := get . "gitAccounts" | default list -}}
+{{- if $accounts -}}
+#!/bin/sh
+# 持ち主が分からないリモートのリポジトリでは、使う名前を確認するまでコミットを止める (pre-commit)。
+# 対話で聞かないのは、エディタやエージェントからのコミットでは入力を受け付けられないため。
+# リモートの URL は認証情報を含みうるので、表示するのはホストと owner だけにする。
+# includeIf は URL の書き方と大文字小文字が合うときだけ効くので、既定でないアカウントの owner は
+# 実際に使われるメールまで確かめる。
+{{- $default := includeTemplate "default-git-account" . }}
+known=" {{ range $a := $accounts }}{{ if eq $a.id $default }}{{ range $a.owners }}{{ . | lower }} {{ end }}{{ end }}{{ end }}"
+others=" {{ range $a := $accounts }}{{ if ne $a.id $default }}{{ range $a.owners }}{{ . | lower }}={{ $a.email }} {{ end }}{{ end }}{{ end }}"
+email="$(git config user.email)"
+
+[ "$(git config --type=bool identity.confirmed)" = true ] && exit 0
+# リポジトリで名前を指定してあれば、選択済みとみなす。
+git config --local user.email >/dev/null && exit 0
+
+unknown=""
+mismatch=""
+matched=""
+for url in $(git config --get-regexp '^remote\..*\.url$' | cut -d' ' -f2); do
+    case "$url" in
+        file://*) continue ;;
+        *://*) rest="${url#*://}"; authority="${rest%%/*}"; path="${rest#*/}" ;;
+        /* | .*) continue ;;
+        *:*) authority="${url%%:*}"; path="${url#*:}" ;;
+        *) continue ;;
+    esac
+    host="${authority##*@}"
+    host="$(printf '%s' "${host%%:*}" | tr '[:upper:]' '[:lower:]')"
+    owner="$(printf '%s' "${path%%/*}" | tr '[:upper:]' '[:lower:]')"
+    case "$host" in
+        github.com | ssh.github.com | github-primary | github-secondary)
+            case "$others" in
+                *" $owner="*)
+                    expected="${others#*" $owner="}"
+                    if [ "${expected%% *}" = "$email" ]; then matched=1; else mismatch="$mismatch $owner"; fi
+                    continue
+                    ;;
+            esac
+            case "$known" in *" $owner "*) matched=1; continue ;; esac
+            ;;
+    esac
+    # 壊れた URL では認証情報の一部がここに来るので、名前に使える文字だけを表示する。
+    unknown="$unknown $(printf '%s/%s' "$host" "$owner" | tr -cd 'a-z0-9._/-')"
+done
+if [ -n "$mismatch" ]; then
+    reason="別のアカウントを使う owner なのに、その名前に切り替わっていません (owner:$mismatch)"
+else
+    # 知っている owner があるか、ネットワーク上のリモートが無ければ、そのままコミットする。
+    { [ -n "$matched" ] || [ -z "$unknown" ]; } && exit 0
+    reason="使う名前を確認していないリポジトリです (リモート:$unknown)"
+fi
+
+cat >&2 <<MESSAGE
+コミットを止めました: $reason
+  現在の名前: $(git config user.name) <$(git config user.email)>
+
+この名前でよければ:
+  git config --local identity.confirmed true
+別の名前を使うなら:
+  git config --local user.name <名前>
+  git config --local user.email <メール>
+  git config --local user.signingkey <公開鍵>
+
+エージェントは、どちらにするかを利用者に確認してから実行してください。
+MESSAGE
+exit 1
+{{ end -}}

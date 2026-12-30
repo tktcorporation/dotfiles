@@ -1,0 +1,10 @@
+{{- /* 既定でないアカウントのときだけ、~/.gitconfig から includeIf で読む。それ以外は空になり、ファイルは作られない。 */ -}}
+{{- $default := includeTemplate "default-git-account" . -}}
+{{- range $a := (get . "gitAccounts" | default list) -}}
+{{-   if and (eq $a.id "primary") (ne $a.id $default) -}}
+[user]
+    name = {{ $a.name | quote }}
+    email = {{ $a.email | quote }}
+    signingkey = {{ $a.signingkey | quote }}
+{{   end -}}
+{{- end -}}
