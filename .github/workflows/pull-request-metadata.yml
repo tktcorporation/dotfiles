@@ -27,7 +27,7 @@ jobs:
       - name: Add issue links
         # ラベル付けが失敗しても、課題へのリンクは付ける。
         if: ${{ !cancelled() && github.event.action == 'opened' }}
-        uses: tkt-actions/add-issue-links@dd9bcaff4803a678e5fbe0928adf1ea036cd3b16 # v1.9.2
+        uses: tkt-actions/add-issue-links@34a88ccf9f802ffbd0f147474b190252dd3b4ce4 # v1.9.3
         with:
           repo-token: '${{ secrets.GITHUB_TOKEN }}'
           branch-prefix: '/'
